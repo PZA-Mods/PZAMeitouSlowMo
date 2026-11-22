@@ -42,6 +42,10 @@ public sealed class SlowSettings
     [Setting(Strings.En.PopupsLabel, Hint = Strings.En.PopupsHint)]
     public bool Popups { get; set; } = true;
 
+    /// <summary>0.5.0: game sounds pitched down and muffled while the game runs slow (slow motion, the kill cam, another mod's hold).</summary>
+    [Setting(Strings.En.SlowSoundLabel, Hint = Strings.En.SlowSoundHint)]
+    public bool SlowSound { get; set; }   // 0.5.3: off by default (the user, 2026-11-21: "Off by default")
+
     /// <summary>0.4.0 kill cam: a short slow moment when a selected character kills, knocks out or severs a limb. Off by default.</summary>
     [Setting(Strings.En.KillCamLabel, Hint = Strings.En.KillCamHint)]
     public bool KillCam { get; set; }

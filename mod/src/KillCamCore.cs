@@ -39,6 +39,16 @@ public static class KillCamCore
     /// new character in the slot) is only a new start.</summary>
     public static bool Dodged(int before, int now) => before >= 0 && now > before;
 
+    /// <summary>0.5.2 (the user's first-play clips, 2026-11-21: one knocked-out body gave a "knockout" moment on every further blow): Meitou's
+    /// pre-hit flag does not hold for a body already knocked out, so the kill cam keeps its own record: the tick the victim was last seen down
+    /// after a hit. It still counts as down for <see cref="DownMemorySeconds"/> after that (a victim that got up and was knocked down by the
+    /// very next blow is not missed for longer than that); a hit that finds it standing clears the record.</summary>
+    public const double DownMemorySeconds = 60;
+
+    /// <summary>Whether the victim counts as already down before this hit: Meitou's flag, or our own record seen down within the memory.</summary>
+    public static bool WasDown(bool meitouSaysDown, long seenDownTick, long nowTick, double ticksPerSecond) =>
+        meitouSaysDown || (seenDownTick >= 0 && nowTick >= seenDownTick && nowTick - seenDownTick <= DownMemorySeconds * ticksPerSecond);
+
     /// <summary>The kill-cam speed in hundredths from the setting (clamped; NaN -> the default 0.25).</summary>
     public static int SpeedH(double speed) =>
         (int)Math.Round(Math.Clamp(double.IsFinite(speed) ? speed : 0.25, MinSpeed, MaxSpeed) * 100);

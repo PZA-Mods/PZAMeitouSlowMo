@@ -25,6 +25,9 @@ public sealed class KillCam : ICombatHitObserver
     static readonly Dictionary<long, int> s_severed = new();
     const int SeveredCap = 4096;
     static World? s_world;
+    /// <summary>0.5.2: victim key -> the tick it was last seen down after a hit (tick thread only; cleared with s_severed).</summary>
+    static readonly Dictionary<long, long> s_downAt = new();
+    const double TicksPerSecond = 30;
     /// <summary>0.4.2: each selected character's dodge count at the last look (tick thread only), and the world's combat system.</summary>
     static readonly Dictionary<long, int> s_dodges = new();
     static World? s_combatWorld;
@@ -33,7 +36,7 @@ public sealed class KillCam : ICombatHitObserver
 
     public void HitResolved(World world, in CombatHit hit)
     {
-        if (!ReferenceEquals(world, s_world)) { s_world = world; s_severed.Clear(); }
+        if (!ReferenceEquals(world, s_world)) { s_world = world; s_severed.Clear(); s_downAt.Clear(); }
         var victim = Cold(world, hit.Victim);
         if (victim?.Medical is not { } m || m.Parts.Count <= 0) return;
         int n = Math.Min(m.Parts.Count, 16), sevNow = 0;
@@ -43,6 +46,11 @@ public sealed class KillCam : ICombatHitObserver
         int sevBefore = s_severed.TryGetValue(key, out int b) ? b : -1;
         if (s_severed.Count >= SeveredCap && sevBefore < 0) { s_severed.Clear(); Counters.Add("killcam.severed_cap"); }
         s_severed[key] = sevNow;
+        bool downNow = m.Unconscious || m.Dead;
+        long seenDown = s_downAt.TryGetValue(key, out long d) ? d : -1;
+        if (downNow) { if (s_downAt.Count >= SeveredCap && seenDown < 0) s_downAt.Clear(); s_downAt[key] = world.Tick; }
+        else s_downAt.Remove(key);
+        bool wasDown = KillCamCore.WasDown(hit.VictimWasIncapacitated, seenDown, world.Tick, TicksPerSecond);
 
         var st = Driver.Settings;
         if (!st.KillCam) return;
@@ -50,7 +58,8 @@ public sealed class KillCam : ICombatHitObserver
         if (!KillCamCore.Counts(byUs, onUs, hit.Attacker == hit.Victim, st.KillCamOwn)) return;
         bool partSevered = hit.Part >= 0 && hit.Part < n && m.Parts[hit.Part].Limb is LimbState.Stump or LimbState.Crushed;
         var s = Driver.Settings;
-        var kind = KillCamCore.Judge(hit.VictimWasAlive, hit.VictimWasIncapacitated, m.Dead, m.Unconscious || m.Dead, sevBefore, sevNow, partSevered,
+        if (wasDown && !hit.VictimWasIncapacitated && downNow && !m.Dead && s.KillCamKnockouts) Counters.Add("killcam.repeat_ko_skipped");   // 0.5.2: logged by the counters line
+        var kind = KillCamCore.Judge(hit.VictimWasAlive, wasDown, m.Dead, downNow, sevBefore, sevNow, partSevered,
             s.KillCamKills, s.KillCamKnockouts, s.KillCamLimbs);
         if (kind == KillCamCore.Kind.None) return;
         Trigger(kind, Cold(world, hit.Attacker)?.Name ?? "?", victim.Name ?? "?", sevBefore < 0, own: !byUs);

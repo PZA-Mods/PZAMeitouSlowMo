@@ -35,6 +35,8 @@ public static class Strings
         public const string OpacityHint = "0.35 (faint) to 1 (solid). The mouse wheel over the tiny button changes it.";
         public const string PopupsLabel = "On-screen messages";
         public const string PopupsHint = "A message when slow motion turns on or off (\"Slow motion 0.30x\").";
+        public const string SlowSoundLabel = "Slow-motion sound";
+        public const string SlowSoundHint = "While the game runs slow, game sounds play lower and muffled (music and interface sounds stay as they are).";
         public const string KillCamLabel = "Kill cam";
         public const string KillCamHint = "A short slow-motion moment when a selected character kills, knocks out or severs a limb.";
         public const string KillCamSpeedLabel = "Kill cam speed";
@@ -73,6 +75,8 @@ public static class Strings
         ("meitou.help.5", "Other PZA mods may slow time briefly, e.g. WASD's dials: a pause stays a pause, and your own speed buttons always win."),
         ("meitou.help.6", "While you place a building, + and - move and tilt it (Meitou's build keys), so Shift+L with + or - does not change the speed then."),
         ("meitou.help.7", "Kill cam (Settings > Mods, off by default): when a selected character kills, knocks out or severs a limb, time runs slow for a moment (0.25x for 1 second, both adjustable; each of the three can be switched off). Two more options, off by default: dodges, and your own character going down."),
+        ("meitou.help.8", "On a controller: PZA's WASD & Controller Support works with SlowMo. At normal speed, D-pad left turns slow motion on; D-pad right turns it off."),
+        ("meitou.help.9", "Slow-motion sound (Settings > Mods, off by default): while the game runs slow, sword clashes, footsteps, voices, wind and the sounds of the land play lower and muffled. Music and interface sounds stay as they are."),
         ("meitou.tab.main", "SLOW MOTION"),
         ("meitou.tab.help", "HELP"),
         ("tip.toggle", "Slow motion on/off (also Shift+L)."),

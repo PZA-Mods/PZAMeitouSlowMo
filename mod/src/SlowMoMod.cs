@@ -32,6 +32,7 @@ public sealed class SlowMoMod : IMod
         PZA.MeitouUi.PzaUi.EachFrame = SlowWindow.EachFrame;
         SlowWindow.Setup();
         PZA.MeitouUi.PzaUi.Install(context);
+        Log.Line(SlowSound.Install(context.Harmony));   // 0.5.0: optional; a miss keeps only the sound effect off
         // 0.4.0 kill cam: Meitou's public hit observer (read only; the moment is a SlowMoApi hold, released by the control tick)
         context.AddSystem("pza.slowmotion.killcam", _ => new KillCam(), SystemAnchor.End);
         Log.Line(Access.HasSelection ? $"kill cam: {(Driver.Settings.KillCam ? "ON" : "off")} ({Strings.Speed(KillCamCore.SpeedH(Driver.Settings.KillCamSpeed))} for {Driver.Settings.KillCamSeconds:0.##} s on a kill, knockout or limb by a selected character)"

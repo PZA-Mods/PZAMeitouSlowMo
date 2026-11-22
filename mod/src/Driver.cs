@@ -15,7 +15,7 @@ namespace PZA.SlowMotion.Meitou;
 
 public static class Driver
 {
-    public enum Act { Toggle, Faster, Slower }
+    public enum Act { Toggle, Faster, Slower, SetOn, SetOff }
 
     /// <summary>Slow motion is on.</summary>
     public static bool On;
@@ -94,6 +94,15 @@ public static class Driver
         }
     }
 
+    /// <summary>0.4.3 SlowMoApi.SetOn: switches the player's own slow motion on or off as Shift+L / the tiny button do (pop-up, window,
+    /// the speed it returns to), from the next control tick. Asking for the state it is already in changes nothing. False while the mod is off.</summary>
+    public static bool SetOn(bool on, string from)
+    {
+        if (!Live) return false;
+        Queue(on ? Act.SetOn : Act.SetOff, from);
+        return true;
+    }
+
     /// <summary>The window's buttons and the debug row queue here; the control tick runs them.</summary>
     public static void Queue(Act act, string from) => s_pending.Enqueue((act, from));
 
@@ -162,6 +171,7 @@ public static class Driver
         Log.Tick();
         KillCam.HostTick(Player);   // 0.4.0: the selection for the hit observer, and the end of a kill-cam moment
         Step(session, session.Simulation);
+        SlowSound.HostTick(session.Simulation);   // 0.5.0: the slow-motion sound follows the speed this tick left
     }
 
     /// <summary>One control tick against a world (<paramref name="world"/>: its identity, to see a load) and its clock. Public for the offline
@@ -213,6 +223,12 @@ public static class Driver
             {
                 case Act.Toggle:
                     if (On) Off(clock, p.From); else OnAt(clock, p.From);
+                    break;
+                case Act.SetOn:   // 0.4.3 SlowMoApi.SetOn(true): as Shift+L, but only when it is off (asking twice changes nothing)
+                    if (!On) OnAt(clock, p.From); else Counters.Add("seton.already_on");
+                    break;
+                case Act.SetOff:
+                    if (On) Off(clock, p.From); else Counters.Add("seton.already_off");
                     break;
                 case Act.Faster:
                 case Act.Slower:
