@@ -34,6 +34,14 @@ public static class SlowSoundCore
         return Math.Abs(v - target) < 2 ? target : v;   // within 2 cents (inaudible) / 2 low-pass points: arrived, about 0.9 s after a full drop
     }
 
+    /// <summary>0.5.4 (review, 2026-11-22): the effect is published by the control tick, which only runs while a world exists. Quitting to
+    /// the title screen during a slow moment left it frozen pitched down and muffled. The audio thread applies it only while it is fresh:
+    /// published within <see cref="StaleSeconds"/> of real time.</summary>
+    public const double StaleSeconds = 0.25;
+
+    public static bool Fresh(long nowTicks, long publishedTicks, long frequency) =>
+        publishedTicks > 0 && frequency > 0 && nowTicks >= publishedTicks && nowTicks - publishedTicks <= (long)(StaleSeconds * frequency);
+
     /// <summary>The playback-rate factor for a pitch in cents (1 = unchanged, below 1 = slower and lower).</summary>
     public static double RateFactor(double cents) => double.IsFinite(cents) ? Math.Pow(2, Math.Clamp(cents, -MaxDropCents, 0) / 1200) : 1;
 

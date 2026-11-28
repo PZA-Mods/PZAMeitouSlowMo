@@ -46,11 +46,15 @@ Write-Host "staged $stage :"
 Get-ChildItem $stage -Recurse -File | ForEach-Object { Write-Host ("  {0,-28} {1,8} bytes" -f $_.FullName.Substring($stage.Length + 1), $_.Length) }
 
 if ($Check) {
-    $rt = Join-Path $here "out\checkrt"
-    New-Item -ItemType Directory -Force $rt | Out-Null
-    $patterns = "System*.dll", "Microsoft.*.dll", "mscorlib.dll", "netstandard.dll", "WindowsBase.dll", "coreclr.dll", "clrjit.dll",
-                "clrgc.dll", "hostfxr.dll", "hostpolicy.dll", "Meitou*.dll", "0Harmony.dll", "Bepu*.dll", "DotRecast*.dll"
-    foreach ($p in $patterns) { Copy-Item (Join-Path $MeitouDir $p) $rt -Force }
+    # 2026-11-22: a runtime folder per Meitou release with EVERY DLL of it, copied once (Meitou 0.22.2-nightly.20261122.2's MeitouClient.dll
+    # loads Silk.NET.Core in a module initializer, so the old list of names died at the first touch)
+    $rt = Join-Path $here ("out\checkrt\" + (Split-Path $MeitouDir -Leaf))
+    $stamp = Join-Path $rt "meitou-dir.txt"
+    if (-not (Test-Path $stamp) -or (Get-Content $stamp -Raw).Trim() -ne $MeitouDir) {
+        New-Item -ItemType Directory -Force $rt | Out-Null
+        foreach ($p in "*.dll", "*.so") { Copy-Item (Join-Path $MeitouDir $p) $rt -Force -ErrorAction SilentlyContinue }
+        Set-Content -Path $stamp -Value $MeitouDir -Encoding ascii
+    }
     $stagedDll = Join-Path $stage "PZASlowMo.Meitou.dll"
     & dotnet build (Join-Path $here "tools\check\check.csproj") -c Release -nologo "-p:MeitouDir=$MeitouDir" "-p:ModDll=$stagedDll" -o (Join-Path $here "out\checkbin")
     if ($LASTEXITCODE -ne 0) { throw "check tool build failed ($LASTEXITCODE)" }

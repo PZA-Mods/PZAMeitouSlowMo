@@ -196,6 +196,7 @@ public static class Driver
             s_holdOn = false;
             s_saved = null;
             s_session = world;
+            KillCam.NewWorld();   // 0.5.4: no kill-cam moment carries into the new world
         }
 
         if (SlowCore.ChangedOutside(On || s_holdOn, s_setH, clock.Speed, clock.IsPaused))

@@ -121,6 +121,14 @@ public sealed class KillCam : ICombatHitObserver
         if (held != s_holding) { s_holding = held; if (!held) Counters.Add("killcam.end"); }
     }
 
+    /// <summary>0.5.4 (review, 2026-11-22): a new world (a load, a new game) starts with no kill-cam moment and no dodge counts; Driver.Step
+    /// calls this when it sees the new world (it drops every hold there too).</summary>
+    public static void NewWorld()
+    {
+        Interlocked.Exchange(ref s_until, 0);
+        s_holding = false;
+    }
+
     /// <summary>The moment is running (for the offline check).</summary>
     public static bool Running => Interlocked.Read(ref s_until) != 0;
 

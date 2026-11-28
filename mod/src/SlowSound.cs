@@ -25,6 +25,11 @@ public static class SlowSound
     static AccessTools.FieldRef<object, float>? s_lowPass;
     static AccessTools.FieldRef<object, ulong>? s_gameObject;
     static Func<object, bool>? s_isMusic;
+    /// <summary>0.5.4: IsMusic read through its auto-property's backing field (no reflection call and no boxed bool per sound per block on
+    /// the audio thread, review 2026-11-22); the getter call stays as the fallback.</summary>
+    static AccessTools.FieldRef<object, bool>? s_isMusicField;
+    /// <summary>0.5.4: when the control tick last published the effect (Stopwatch ticks); the audio thread ignores an older one.</summary>
+    static long s_published;
     static FieldInfo? s_player, s_outputRate;
     static int s_outputRateValue;
 
@@ -59,6 +64,8 @@ public static class SlowSound
                 if (AccessTools.Field(sound, "_lowPassCoefficient")?.FieldType == typeof(float)) s_lowPass = AccessTools.FieldRefAccess<float>(sound, "_lowPassCoefficient"); else missing.Add("field SoundInstance._lowPassCoefficient");
                 var isMusic = AccessTools.PropertyGetter(sound, "IsMusic");
                 if (isMusic?.ReturnType == typeof(bool)) s_isMusic = o => (bool)isMusic.Invoke(o, null)!; else missing.Add("property SoundInstance.IsMusic");
+                if (AccessTools.Field(sound, "<IsMusic>k__BackingField")?.FieldType == typeof(bool))
+                    s_isMusicField = AccessTools.FieldRefAccess<bool>(sound, "<IsMusic>k__BackingField");
                 s_player = AccessTools.Field(sound, "_player");
                 s_outputRate = player is null ? null : AccessTools.Field(player, "_outputRate");
                 if (s_player is null || s_outputRate is null || s_outputRate.FieldType != typeof(int)) missing.Add("fields SoundInstance._player / WwisePlayer._outputRate");
@@ -89,6 +96,7 @@ public static class SlowSound
         s_cents = SlowSoundCore.Smooth(s_cents, cents, dt);
         s_lowPassPoints = SlowSoundCore.Smooth(s_lowPassPoints, lp, dt);
         Volatile.Write(ref s_factor, SlowSoundCore.RateFactor(s_cents));
+        Volatile.Write(ref s_published, now);
         int rate = Volatile.Read(ref s_outputRateValue);
         s_coefficient = SlowSoundCore.LowPassCoefficient(s_lowPassPoints, rate > 0 ? rate : 48000);
         bool active = s_cents < -0.5;
@@ -100,6 +108,13 @@ public static class SlowSound
         }
     }
 
+    /// <summary>0.5.4: the effect the audio thread would apply at <paramref name="nowTicks"/> (none once stale), for the offline check.</summary>
+    public static double AppliedFactor(long nowTicks) =>
+        SlowSoundCore.Fresh(nowTicks, Volatile.Read(ref s_published), Stopwatch.Frequency) ? Volatile.Read(ref s_factor) : 1;
+
+    /// <summary>IsMusic is read through its backing field on this Meitou (for the offline check).</summary>
+    public static bool FastMusicCheck => s_isMusicField is not null;
+
     /// <summary>The effect being applied now, for the offline check: (rate factor, low-pass coefficient).</summary>
     public static (double Factor, float Coefficient) Current => (Volatile.Read(ref s_factor), s_coefficient);
 
@@ -108,9 +123,10 @@ public static class SlowSound
     {
         double factor = Volatile.Read(ref s_factor);
         if (factor >= 1 || s_faulted) return;
+        if (!SlowSoundCore.Fresh(Stopwatch.GetTimestamp(), Volatile.Read(ref s_published), Stopwatch.Frequency)) return;   // 0.5.4: the title screen
         try
         {
-            if (s_isMusic!(__instance)) return;
+            if (s_isMusicField is not null ? s_isMusicField(__instance) : s_isMusic!(__instance)) return;
             ulong go = s_gameObject!(__instance);
             if (go == GuiObject) return;
             if (Volatile.Read(ref s_outputRateValue) == 0 && s_player!.GetValue(__instance) is { } p)
