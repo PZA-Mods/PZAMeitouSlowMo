@@ -25,7 +25,8 @@ public static class Access
 
 
     /// <summary>PlayerInterface.Session (internal field).</summary>
-    public static AccessTools.FieldRef<object, WorldSession> Session = null!;
+    /// A WorldSession field to Meitou 0.27.1-nightly.20261211.2, a ClientSession property after (PzaSession); null on a joined server's replica.
+    public static PZA.MeitouUi.PzaSessionGetter Session = null!;
     /// <summary>PlayerInterface.UiEditing { get; }: a text box has the keyboard.</summary>
     static PropertyInfo s_uiEditing = null!;
 
@@ -39,16 +40,15 @@ public static class Access
 
         Steer = Need(AccessTools.Method(PlayerInterface, "Steer", [typeof(bool)]), "PlayerInterface.Steer(bool)", missing);
         Resolve = Need(AccessTools.Method(typeof(InputBindings), "Resolve", [typeof(TickInput)]), "InputBindings.Resolve(TickInput)", missing);
-        SessionTick = Need(AccessTools.Method(typeof(WorldSession), "Tick", Type.EmptyTypes), "WorldSession.Tick()", missing);
+        SessionTick = Need(PZA.MeitouUi.PzaSession.Tick(), "WorldSession.Tick()", missing); // ClientSession's on 0.27.1 nightlies
 
 
         var hotkeys = game.GetType("Meitou.Game.Ui.GameHotkeys");
         if (hotkeys is null) missing.Add("type Meitou.Game.Ui.GameHotkeys");
         else HotkeyKey = Need(AccessTools.Method(hotkeys, "Key", [typeof(Key), typeof(bool)]), "GameHotkeys.Key(Key, bool)", missing);
 
-        var sessionField = AccessTools.Field(PlayerInterface, "Session");
-        if (sessionField is null || sessionField.FieldType != typeof(WorldSession)) missing.Add("field PlayerInterface.Session");
-        else Session = AccessTools.FieldRefAccess<WorldSession>(PlayerInterface, "Session");
+        if (PZA.MeitouUi.PzaSession.Bind(PlayerInterface) is { } session) Session = session;
+        else missing.Add("PlayerInterface.Session (" + PZA.MeitouUi.PzaSession.Shape(PlayerInterface) + ")");
 
         s_uiEditing = AccessTools.Property(PlayerInterface, "UiEditing")!;
         if (s_uiEditing is null || s_uiEditing.PropertyType != typeof(bool)) missing.Add("property PlayerInterface.UiEditing");
@@ -101,6 +101,34 @@ public static class Access
         (IReadOnlyList<global::Meitou.Simulation.CharacterId>)s_selectedIds!.Invoke(player, null)!;
     /// <summary>The call threw: the kill cam stays off for the session.</summary>
     public static void DropSelection() => s_selectedIds = null;
+
+    // 0.5.6: PlayerInterface.Session read raw (typed object), for the joined-game test: Session above answers null for a replica.
+    static FieldInfo? s_rawField;
+    static PropertyInfo? s_rawProp;
+    static bool s_rawBound;
+
+    /// <summary>0.5.6: the player's session is a non-WorldSession (a multiplayer game's replica, the host's too). A failure to read =
+    /// not joined.</summary>
+    public static bool Joined(object? player) => Raw(player) is { } raw && raw is not WorldSession;
+
+    /// <summary>The player's session object, whatever its type; null when there is none or it cannot be read. Never throws.</summary>
+    public static object? Raw(object? player)
+    {
+        try
+        {
+            if (player is null || PlayerInterface is null) return null;
+            if (!s_rawBound)
+            {
+                s_rawBound = true;
+                s_rawField = AccessTools.Field(PlayerInterface, "Session");
+                if (s_rawField is { IsStatic: true }) s_rawField = null;
+                if (s_rawField is null && AccessTools.Property(PlayerInterface, "Session") is { GetMethod: { IsStatic: false } } p && p.GetIndexParameters().Length == 0)
+                    s_rawProp = p;
+            }
+            return s_rawField is not null ? s_rawField.GetValue(player) : s_rawProp?.GetValue(player);
+        }
+        catch { return null; }
+    }
 
     /// <summary>A text box has the keyboard.</summary>
     public static bool UiEditing(object player) => (bool)s_uiEditing.GetValue(player)!;

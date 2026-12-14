@@ -15,6 +15,10 @@ public static class SlowMoApi
     /// the next control tick). Again for the same holder: only its speed changes. False while the mod is off (the game lacks what it needs).</summary>
     public static bool Hold(string holder, double speed) => Driver.Hold(holder, speed);
 
+    /// <summary>0.5.7 (an addition): the player left a kill cam shot another mod drew (PZA's Camera): the kill cam moment ends too, and no new
+    /// one starts for a few seconds. Nothing when the mod is off.</summary>
+    public static void EndKillCam() => KillCam.PlayerExit("another mod's exit");
+
     /// <summary>Ends that hold; an unknown holder changes nothing.</summary>
     public static void Release(string holder) => Driver.Release(holder);
 

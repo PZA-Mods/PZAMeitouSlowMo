@@ -37,6 +37,8 @@ public sealed class SlowMoMod : IMod
         context.AddSystem("pza.slowmotion.killcam", _ => new KillCam(), SystemAnchor.End);
         Log.Line(Access.HasSelection ? $"kill cam: {(Driver.Settings.KillCam ? "ON" : "off")} ({Strings.Speed(KillCamCore.SpeedH(Driver.Settings.KillCamSpeed))} for {Driver.Settings.KillCamSeconds:0.##} s on a kill, knockout or limb by a selected character)"
                                          : "kill cam unavailable: the game lacks PlayerInterface.SelectedIds()");
+        SlowConsole.Version = version;
+        Log.Line(SlowConsole.Register(context));
         context.AddDebugCommand("Slow motion: on / off (Shift+L)", _ => Driver.DebugToggle());
     }
 

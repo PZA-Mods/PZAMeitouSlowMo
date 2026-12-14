@@ -103,8 +103,171 @@ public static class Driver
         return true;
     }
 
-    /// <summary>The window's buttons and the debug row queue here; the control tick runs them.</summary>
-    public static void Queue(Act act, string from) => s_pending.Enqueue((act, from));
+    /// <summary>The window's buttons and the debug row queue here; the control tick runs them. In a multiplayer game no control tick takes
+    /// them: they are run at once, as the player's speed vote (0.5.8).</summary>
+    public static void Queue(Act act, string from)
+    {
+        if (Joined) { MpAct(act, from); return; }
+        s_pending.Enqueue((act, from));
+    }
+
+    #region Multiplayer (0.5.6)
+
+    /// <summary>This is a multiplayer game (the player's session is no WorldSession): the server's clock is shared. 0.5.8: slow motion is
+    /// the player's speed vote there; holds and the kill cam are off. Without a vote to reach (CanVote false), Shift+L is left to Meitou's
+    /// Rest and the window and the tiny button say so.</summary>
+    public static bool Joined;
+    static long s_mpNoticeAt;
+
+    /// <summary>The session object the vote goes through. The offline check plugs a stand-in replica here.</summary>
+    public static Func<object?> SessionOf = () => Access.Raw(Player);
+
+    static int s_votedH = -1;
+    static double s_mpReturn = 1;
+    // A player who had no vote before gets none afterwards: a standing 1x vote would stop everyone else from going faster. The vote for the
+    // old speed is taken back once the server has had it (1 s at least; 3 s when a slower vote of someone else's hides it). Never at once:
+    // the server would read both together and keep the slow speed.
+    static bool s_hadVote;
+    static double s_withdrawAt = double.NaN;
+
+    /// <summary>Real seconds (the offline check sets its own).</summary>
+    public static Func<double> RealTime = () => (double)System.Diagnostics.Stopwatch.GetTimestamp() / System.Diagnostics.Stopwatch.Frequency;
+
+    static ReplicaClock? Vote => Joined ? ReplicaClock.Of(SessionOf()) : null;
+
+    /// <summary>A multiplayer game whose speed vote we can reach.</summary>
+    public static bool CanVote => Vote is not null;
+
+    /// <summary>Once a frame (PlayerInterface.Steer prefix): notes a join (one log line and one message per joined game) and its end, and
+    /// follows the vote there.</summary>
+    public static void CheckJoined() => SetJoined(Access.Joined(Player));
+
+    /// <summary>CheckJoined with the answer given (the offline check).</summary>
+    public static void SetJoined(bool joined)
+    {
+        if (joined == Joined) { if (joined) FollowVote(); return; }
+        Joined = joined;
+        On = false;
+        s_votedH = -1;
+        s_setH = -1;
+        s_withdrawAt = double.NaN;
+        if (!joined) { Counters.Add("mp.left"); return; }
+        Counters.Add("mp.joined");
+        TakePending();
+        s_chord = default;
+        Log.Line(CanVote ? "multiplayer: the server's clock is shared. Shift+L and the button cast your speed vote (the slowest speed any player asks for wins); holds and the kill cam are off."
+                         : "multiplayer: slow motion is not available in this game; it stays off until you play single player.");
+        s_mpNoticeAt = 0;
+        JoinedNotice();
+    }
+
+    /// <summary>The vote changed by Meitou's own speed buttons: slow motion is off (as in single player). The speed setting changed while it
+    /// is on: vote the new speed.</summary>
+    static void FollowVote()
+    {
+        if (Vote is not { } vote) return;
+        if (!On) { TakeBack(vote); return; }
+        try
+        {
+            var own = vote.Own;
+            if (own is not { } o || Math.Abs(o.Speed - s_votedH / 100.0) > 0.004)
+            {
+                On = false;
+                s_votedH = -1;
+                Counters.Add("mp.vote_replaced");
+                Log.Line("slow motion OFF: your speed vote was changed with the game's own speed buttons");
+            }
+            else if (!o.Paused && SpeedH != s_votedH && vote.Ask(SpeedH / 100.0))
+            {
+                s_votedH = SpeedH;
+                Counters.Add("mp.revote");
+                Log.Line($"speed vote {Strings.Speed(SpeedH)} (the speed setting changed)");
+            }
+        }
+        catch (Exception e) { Log.Exception("speed vote", e); }
+    }
+
+    static void TakeBack(ReplicaClock vote)
+    {
+        if (double.IsNaN(s_withdrawAt)) return;
+        try
+        {
+            // the player pressed a speed or pause button meanwhile: that vote is theirs
+            if (vote.Own is not { Paused: false } own || own.Speed != s_mpReturn) { s_withdrawAt = double.NaN; return; }
+            double since = RealTime() - s_withdrawAt;
+            if (since < 1 || (since < 3 && vote.Clock is { } c && Math.Abs(c.Speed - s_mpReturn) > 0.004)) return;
+            vote.TakeBack(s_mpReturn);
+            s_withdrawAt = double.NaN;
+            Counters.Add("mp.vote_taken_back");
+            Log.Line("speed vote taken back (you had none before slow motion)");
+        }
+        catch (Exception e) { s_withdrawAt = double.NaN; Log.Exception("speed vote", e); }
+    }
+
+    /// <summary>One of the mod's actions in a multiplayer game.</summary>
+    static void MpAct(Act act, string from)
+    {
+        if (Vote is not { } vote) { Counters.Add("mp.refused"); JoinedNotice(); return; }
+        try
+        {
+            if (act is Act.Faster or Act.Slower)
+            {
+                int h = SlowCore.Step(SpeedH, act == Act.Faster ? 1 : -1);
+                if (h == SpeedH) return;
+                SetSetting(nameof(SlowSettings.Speed), h / 100.0);
+                Counters.Add(act == Act.Faster ? "speed.faster" : "speed.slower");
+                Log.Line($"slow speed {Strings.Speed(h)} ({from})");
+                FollowVote();
+                return;
+            }
+            bool want = act == Act.Toggle ? !On : act == Act.SetOn;
+            if (want == On) { Counters.Add(want ? "seton.already_on" : "seton.already_off"); return; }
+            if (vote.Own is { Paused: true })
+            {   // a pause stays a pause: asking for a speed would lift the player's own
+                Counters.Add("mp.own_pause");
+                ShowNotice(Strings.T("meitou.mp.paused"));
+                return;
+            }
+            if (want)
+            {
+                var clock = vote.Clock;
+                // switched on again before the old vote was taken back: the player still had none
+                if (double.IsNaN(s_withdrawAt)) s_hadVote = vote.Own is not null;
+                s_withdrawAt = double.NaN;
+                s_mpReturn = SlowCore.ReturnSpeed(clock is null ? 1 : clock.Speed > 0 ? clock.Speed : clock.LastNonZeroSpeed);
+                s_votedH = SpeedH;
+                vote.Ask(s_votedH / 100.0);
+                On = true;
+                Counters.Add("mp.vote_on");
+                ShowNotice(Strings.TF("meitou.mp.voted", Strings.Speed(s_votedH)));
+                Log.Line($"speed vote {Strings.Speed(s_votedH)} ({from}); switching off asks for {s_mpReturn:0.##} again");
+            }
+            else
+            {
+                vote.Ask(s_mpReturn);
+                s_withdrawAt = s_hadVote ? double.NaN : RealTime();
+                On = false;
+                s_votedH = -1;
+                Counters.Add("mp.vote_off");
+                ShowNotice(Strings.TF("meitou.mp.unvoted", s_mpReturn.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)));
+                Log.Line($"speed vote {s_mpReturn:0.##} again ({from})");
+            }
+        }
+        catch (Exception e) { Log.Exception("speed vote", e); }
+    }
+
+    /// <summary>The multiplayer note on Meitou's message line (at most once every 4 s: a join, then a click on SlowMo's buttons).</summary>
+    static void JoinedNotice()
+    {
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (s_mpNoticeAt != 0 && System.Diagnostics.Stopwatch.GetElapsedTime(s_mpNoticeAt, now).TotalSeconds < 4) return;
+        s_mpNoticeAt = now;
+        if (Player is null || !Access.HasNotice) { Counters.Add("notice.unavailable"); return; }
+        try { Access.Notice(Player, Strings.T(CanVote ? "meitou.mp.join" : "meitou.mp.note")); Counters.Add("mp.notice"); }
+        catch (Exception e) { Log.Exception("notice", e); }
+    }
+
+    #endregion
 
     /// <summary>Undoes the last toggle: drops it while it is still queued, or queues a second one (the speed ends where it started).</summary>
     public static void UndoToggle(string from)
@@ -124,8 +287,9 @@ public static class Driver
         return list;
     }
 
-    /// <summary>Shift + our letter: the game's hotkey handler must not also run Rest.</summary>
-    public static bool OwnsKey(Key key, bool shift) => shift && key == Letter;
+    /// <summary>Shift + our letter: the game's hotkey handler must not also run Rest. Not where Shift+L does nothing of ours (a multiplayer
+    /// game without a vote to reach): Rest gets it there.</summary>
+    public static bool OwnsKey(Key key, bool shift) => shift && key == Letter && (!Joined || CanVote);
 
     #region Input (InputBindings.Resolve postfix)
 
@@ -134,6 +298,7 @@ public static class Driver
 
     public static void OnResolve(TickInput input)
     {
+        if (Joined && !CanVote) { s_chord = default; return; }   // nothing of ours to do: Shift+L is not ours
         if (Player is not null && Access.UiEditing(Player))
         {
             if (s_chord.Held) Counters.Add("skip.typing");
@@ -170,6 +335,7 @@ public static class Driver
     {
         Log.Tick();
         KillCam.HostTick(Player);   // 0.4.0: the selection for the hit observer, and the end of a kill-cam moment
+        CamExit.Pad();   // 0.5.7: a controller leaves a kill cam moment
         Step(session, session.Simulation);
         SlowSound.HostTick(session.Simulation);   // 0.5.0: the slow-motion sound follows the speed this tick left
     }

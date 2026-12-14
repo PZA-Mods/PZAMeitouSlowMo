@@ -21,6 +21,8 @@ public sealed class KillCam : ICombatHitObserver
     /// <summary>When the moment ends (Stopwatch ticks); 0 = no moment.</summary>
     static long s_until;
     static bool s_holding;
+    /// <summary>0.5.7: no new moment before this (Stopwatch ticks): the player just left one.</summary>
+    static long s_mutedUntil;
     /// <summary>Victim key -> severed arms / legs after the last hit on it (tick thread only). Capped: cleared when it grows past the cap.</summary>
     static readonly Dictionary<long, int> s_severed = new();
     const int SeveredCap = 4096;
@@ -89,6 +91,7 @@ public sealed class KillCam : ICombatHitObserver
     public static void Trigger(KillCamCore.Kind kind, string attacker, string victim, bool noBaseline = false, bool own = false)
     {
         long now = Stopwatch.GetTimestamp();
+        if (now < Interlocked.Read(ref s_mutedUntil)) { Counters.Add("killcam.player_left"); return; }
         long until = KillCamCore.Extend(Interlocked.Read(ref s_until), now, KillCamCore.Length(Driver.Settings.KillCamSeconds, Stopwatch.Frequency));
         Interlocked.Exchange(ref s_until, until);
         double speed = KillCamCore.SpeedH(Driver.Settings.KillCamSpeed) / 100.0;
@@ -121,11 +124,25 @@ public sealed class KillCam : ICombatHitObserver
         if (held != s_holding) { s_holding = held; if (!held) Counters.Add("killcam.end"); }
     }
 
+    /// <summary>0.5.7: the player's way out (CamExit, or PZA's Camera through SlowMoApi.EndKillCam): the moment's hold is given back now and
+    /// no new moment starts for a few seconds. False when no moment ran (the pause on new ones still starts: the camera's was just left).</summary>
+    public static bool PlayerExit(string why)
+    {
+        Interlocked.Exchange(ref s_mutedUntil, Stopwatch.GetTimestamp() + (long)(ExitCore.MuteSeconds * Stopwatch.Frequency));
+        if (Interlocked.Exchange(ref s_until, 0) == 0) return false;
+        Driver.Release(Holder);
+        s_holding = false;
+        Counters.Add("killcam.exit");
+        Log.Line($"kill cam: left by the player ({why})");
+        return true;
+    }
+
     /// <summary>0.5.4 (review, 2026-11-22): a new world (a load, a new game) starts with no kill-cam moment and no dodge counts; Driver.Step
     /// calls this when it sees the new world (it drops every hold there too).</summary>
     public static void NewWorld()
     {
         Interlocked.Exchange(ref s_until, 0);
+        Interlocked.Exchange(ref s_mutedUntil, 0);
         s_holding = false;
     }
 

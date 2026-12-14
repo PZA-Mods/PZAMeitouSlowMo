@@ -70,7 +70,8 @@ public static class SlowWindow
 
         Tiny = new PzaTinyButton("slowmo")
         {
-            Caption = () => Strings.TF(Driver.On ? "meitou.mini.on" : "meitou.mini.off", Strings.Speed(Driver.SpeedH)),
+            Caption = () => Driver.Joined && !Driver.CanVote ? Strings.T("meitou.mini.mp")   // a multiplayer game without a vote
+                : Strings.TF(Driver.On ? "meitou.mini.on" : "meitou.mini.off", Strings.Speed(Driver.SpeedH)),
             Width = 150,   // "SlowMo OFF 0.30x" at 1080p
             Visible = () => Driver.Settings.ShowWindow && !Window.IsOpen,
             Click = () => { Driver.Queue(Driver.Act.Toggle, "tiny button"); Counters.Add("tiny.click"); },
@@ -98,13 +99,14 @@ public static class SlowWindow
         PzaWindow.TabText(b, "Tabs", 0, Strings.T("meitou.tab.main"));
         PzaWindow.TabText(b, "Tabs", 1, Strings.T("meitou.tab.help"));
         b.Text["Toggle"] = Strings.TF(Driver.On ? "toggle.on" : "toggle.off", sp);
-        b.Text["lbSpeed"] = Strings.TF("speed.row", sp, Strings.Speed(SlowCore.MinH), Strings.Speed(SlowCore.MaxH));
+        b.Text["lbSpeed"] = !Driver.Joined ? Strings.TF("speed.row", sp, Strings.Speed(SlowCore.MinH), Strings.Speed(SlowCore.MaxH))
+            : Driver.CanVote ? Strings.TF("meitou.mp.row", sp) : Strings.T("meitou.mp.note");   // 0.5.8: a multiplayer game
         b.Text["Slower"] = "-";
         b.Text["Faster"] = "+";
         PzaWindow.Tooltip(b, "Toggle", Strings.T("tip.toggle"));
         PzaWindow.Tooltip(b, "Slower", Strings.T("tip.minus"));
         PzaWindow.Tooltip(b, "Faster", Strings.T("tip.plus"));
-        Window.Paragraphs(b, "lstHelp", string.Join("\n\n", Strings.T("help.1"), Strings.T("help.2"), Strings.T("meitou.help.3"), Strings.T("meitou.help.4"), Strings.T("meitou.help.5"), Strings.T("meitou.help.6"), Strings.T("meitou.help.7"), Strings.T("meitou.help.8"), Strings.T("meitou.help.9")));
+        Window.Paragraphs(b, "lstHelp", string.Join("\n\n", Strings.T("help.1"), Strings.T("help.2"), Strings.T("meitou.help.3"), Strings.T("meitou.help.4"), Strings.T("meitou.help.5"), Strings.T("meitou.help.6"), Strings.T("meitou.help.7"), Strings.T("meitou.help.8"), Strings.T("meitou.help.9"), Strings.T("meitou.help.10")));
     }
 
     static void OnEvent(MyGuiEvent e)
