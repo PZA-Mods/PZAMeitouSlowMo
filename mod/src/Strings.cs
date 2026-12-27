@@ -51,6 +51,8 @@ public static class Strings
         public const string KillCamLimbsHint = "A slow moment when a selected character cuts off an arm or a leg.";
         public const string KillCamDodgesLabel = "Kill cam: dodges";
         public const string KillCamDodgesHint = "A slow moment when a selected character dodges a blow. Martial artists dodge a lot.";
+        public const string KillCamCooldownLabel = "Kill cam: wait between moments";
+        public const string KillCamCooldownHint = "Real seconds before the next kill cam moment can start. Blows during a moment make it last longer (up to 6 s) instead of starting another. Kills wait half this, dodges twice.";
         public const string KillCamOwnLabel = "Kill cam: your own character";
         public const string KillCamOwnHint = "Also when a selected character is the one killed, knocked out or losing a limb (the three switches above apply).";
         public const string LangLabel = "Language";
@@ -74,7 +76,7 @@ public static class Strings
         ("meitou.help.4", "The - at the top right, or a double click on the title, shrinks the window to a tiny button: click it to switch slow motion, double-click it or press its + to open the window again, drag it to move it, mouse wheel for opacity. Everything is saved."),
         ("meitou.help.5", "Other PZA mods may slow time briefly, e.g. WASD's dials: a pause stays a pause, and your own speed buttons always win."),
         ("meitou.help.6", "While you place a building, + and - move and tilt it (Meitou's build keys), so Shift+L with + or - does not change the speed then."),
-        ("meitou.help.7", "Kill cam (Settings > Mods, off by default): when a selected character kills, knocks out or severs a limb, time runs slow for a moment (0.25x for 1 second, both adjustable; each of the three can be switched off). Two more options, off by default: dodges, and your own character going down. To get out of a moment at once: Esc, a right click, a walking key, or a controller (stick, B, Back or Start)."),
+        ("meitou.help.7", "Kill cam (Settings > Mods, off by default): when a selected character kills, knocks out or severs a limb, time runs slow for a moment (0.25x for 1 second, both adjustable; each of the three can be switched off). Two more options, off by default: dodges, and your own character going down. A fight is one moment: more blows make it last longer (up to 6 s), time eases in and out, and the next one waits (Kill cam: wait between moments, 8 s; kills wait half, dodges twice). To get out of a moment at once: Esc, a right click, or a controller (B, Back or Start); walking does not."),
         ("meitou.help.8", "On a controller: PZA's WASD & Controller Support works with SlowMo. At normal speed, D-pad left turns slow motion on; D-pad right turns it off."),
         ("meitou.help.9", "Slow-motion sound (Settings > Mods, off by default): while the game runs slow, sword clashes, footsteps, voices, wind and the sounds of the land play lower and muffled. Music and interface sounds stay as they are."),
         ("meitou.tab.main", "SLOW MOTION"),

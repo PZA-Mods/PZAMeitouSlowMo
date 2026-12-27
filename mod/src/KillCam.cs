@@ -9,6 +9,7 @@ using System.Diagnostics;
 using Meitou.Simulation;
 using Meitou.Simulation.Bodies;
 using Meitou.Simulation.Combat;
+using Meitou.Simulation.Session;
 
 namespace PZA.SlowMotion.Meitou;
 
@@ -18,11 +19,16 @@ public sealed class KillCam : ICombatHitObserver
 
     /// <summary>The selection, copied on the host thread each control tick (empty while the kill cam is off).</summary>
     static volatile CharacterId[] s_selected = [];
-    /// <summary>When the moment ends (Stopwatch ticks); 0 = no moment.</summary>
-    static long s_until;
+    /// <summary>0.6.0: the window the moments merge into (under <see cref="s_lock"/>), the speed written now, and whether the hold is taken.</summary>
+    static readonly object s_lock = new();
+    static KillCamCore.Window s_win;
+    static double s_cur = 1, s_lastTick = double.NaN;
     static bool s_holding;
-    /// <summary>0.5.7: no new moment before this (Stopwatch ticks): the player just left one.</summary>
-    static long s_mutedUntil;
+    /// <summary>0.5.7: no new moment before this (real seconds): the player just left one.</summary>
+    static double s_mutedUntil = double.NegativeInfinity;
+    /// <summary>Real seconds (the offline check sets its own) and the seconds the speed takes in and out (0 = at once, the check's old cases).</summary>
+    public static Func<double> Now = () => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+    public static double EaseSeconds = KillCamCore.EaseSeconds;
     /// <summary>Victim key -> severed arms / legs after the last hit on it (tick thread only). Capped: cleared when it grows past the cap.</summary>
     static readonly Dictionary<long, int> s_severed = new();
     const int SeveredCap = 4096;
@@ -87,22 +93,37 @@ public sealed class KillCam : ICombatHitObserver
         if (s_dodges.Count > 64) s_dodges.Clear();   // the selection changed a lot: start again (a first look makes no moment)
     }
 
-    /// <summary>Takes (or extends) the moment. Public for the offline check.</summary>
+    /// <summary>Takes the moment into the window (starts one, or makes the running one last longer), or leaves it out (cooldown, a dodge in a
+    /// window). The speed follows at the next control tick (HostTick). Public for the offline check.</summary>
     public static void Trigger(KillCamCore.Kind kind, string attacker, string victim, bool noBaseline = false, bool own = false)
     {
-        long now = Stopwatch.GetTimestamp();
-        if (now < Interlocked.Read(ref s_mutedUntil)) { Counters.Add("killcam.player_left"); return; }
-        long until = KillCamCore.Extend(Interlocked.Read(ref s_until), now, KillCamCore.Length(Driver.Settings.KillCamSeconds, Stopwatch.Frequency));
-        Interlocked.Exchange(ref s_until, until);
-        double speed = KillCamCore.SpeedH(Driver.Settings.KillCamSpeed) / 100.0;
-        bool took = Driver.Hold(Holder, speed);
+        double now = Now();
         string what = kind switch { KillCamCore.Kind.Kill => "kill", KillCamCore.Kind.Knockout => "knockout", KillCamCore.Kind.Dodge => "dodge", _ => "limb" };
+        KillCamCore.Take take;
+        string why;
+        double length = Math.Clamp(double.IsFinite(Driver.Settings.KillCamSeconds) ? Driver.Settings.KillCamSeconds : 1, KillCamCore.MinSeconds, KillCamCore.MaxSeconds);
+        lock (s_lock)
+        {
+            if (now < s_mutedUntil) { Counters.Add("killcam.player_left"); return; }
+            take = KillCamCore.Moment(ref s_win, now, kind, length, Driver.Settings.KillCamCooldown, out why);
+        }
+        switch (take)
+        {
+            case KillCamCore.Take.Ignored:
+                Counters.Add("killcam.skipped." + why.Replace(' ', '_'));
+                return;
+            case KillCamCore.Take.Extended:
+                Counters.Add("killcam.merged");
+                return;
+        }
         Counters.Add("killcam." + what + (own ? ".own" : "") + (noBaseline && kind == KillCamCore.Kind.Limb ? ".no_baseline" : ""));
-        Log.Line($"kill cam: {(kind == KillCamCore.Kind.Dodge ? attacker + " dodged" : attacker + " -> " + victim + ": " + what + (own ? " (our own character)" : ""))}; {speed:0.00}x for {Math.Clamp(Driver.Settings.KillCamSeconds, KillCamCore.MinSeconds, KillCamCore.MaxSeconds):0.##} s{(took ? "" : " (hold refused)")}");
+        double speed = KillCamCore.SpeedH(Driver.Settings.KillCamSpeed) / 100.0;
+        Log.Line($"kill cam: {(kind == KillCamCore.Kind.Dodge ? attacker + " dodged" : attacker + " -> " + victim + ": " + what + (own ? " (our own character)" : ""))}; {speed:0.00}x for {length:0.##} s, more blows make it last longer (up to {KillCamCore.MaxWindowSeconds:0} s), then {Math.Clamp(Driver.Settings.KillCamCooldown, 0, 30):0.#} s before the next");
     }
 
-    /// <summary>The control tick (host thread): the selection for the tick thread, and the end of the moment.</summary>
-    public static void HostTick(object? player)
+    /// <summary>The control tick (host thread): the selection for the tick thread, and the speed: eased in toward the kill-cam speed while the
+    /// window runs, eased back to 1x when it is over, then the hold is given back. <paramref name="clock"/>: where the speed starts from.</summary>
+    public static void HostTick(object? player, SimulationClock? clock = null)
     {
         if (!Driver.Settings.KillCam)
         {
@@ -113,25 +134,50 @@ public sealed class KillCam : ICombatHitObserver
             try { s_selected = [.. Access.SelectedIds(player)]; }
             catch (Exception e) { Access.DropSelection(); Log.Exception("kill cam selection (kill cam stays off)", e); s_selected = []; }
         }
-        long until = Interlocked.Read(ref s_until);
-        bool held = until != 0;
-        if (held && Stopwatch.GetTimestamp() >= until)
+        double now = Now();
+        double dt = double.IsNaN(s_lastTick) ? 0 : Math.Clamp(now - s_lastTick, 0, 0.25);
+        s_lastTick = now;
+        lock (s_lock)
         {
-            Interlocked.CompareExchange(ref s_until, 0, until);
-            Driver.Release(Holder);
-            held = false;
+            if (!s_win.Active) return;
+            double slow = KillCamCore.SpeedH(Driver.Settings.KillCamSpeed) / 100.0;
+            if (!s_holding)
+            {   // the window just began: start from where the clock runs (never above 1x: a hold only slows)
+                s_cur = clock is { Speed: > 0 } c ? Math.Clamp(c.Speed, 0.05, 1) : 1;
+                dt = 0;
+                // the window counts from here, not from the blow: a frame that took long between them must not eat it (headless run, 2026-12-15:
+                // the hold began at 1.00 and ended with the speed barely below it)
+                double late = now - s_win.Start;
+                if (late > 0) { s_win.Start = now; s_win.End += late; }
+            }
+            bool over = now >= s_win.End;
+            s_cur = KillCamCore.Slew(s_cur, over ? 1 : slow, slow, EaseSeconds, dt);
+            if (over && s_cur >= 0.999)
+            {
+                KillCamCore.Finish(ref s_win, now);
+                Driver.Release(Holder);
+                if (s_holding) Counters.Add("killcam.end");
+                s_holding = false;
+                return;
+            }
+            if (!s_holding) { s_holding = true; Counters.Add("killcam.start"); }
+            Driver.Hold(Holder, s_cur);
         }
-        if (held != s_holding) { s_holding = held; if (!held) Counters.Add("killcam.end"); }
     }
 
     /// <summary>0.5.7: the player's way out (CamExit, or PZA's Camera through SlowMoApi.EndKillCam): the moment's hold is given back now and
     /// no new moment starts for a few seconds. False when no moment ran (the pause on new ones still starts: the camera's was just left).</summary>
     public static bool PlayerExit(string why)
     {
-        Interlocked.Exchange(ref s_mutedUntil, Stopwatch.GetTimestamp() + (long)(ExitCore.MuteSeconds * Stopwatch.Frequency));
-        if (Interlocked.Exchange(ref s_until, 0) == 0) return false;
+        double now = Now();
+        lock (s_lock)
+        {
+            s_mutedUntil = now + ExitCore.MuteSeconds;
+            if (!s_win.Active) return false;
+            KillCamCore.Finish(ref s_win, now);
+            s_holding = false;
+        }
         Driver.Release(Holder);
-        s_holding = false;
         Counters.Add("killcam.exit");
         Log.Line($"kill cam: left by the player ({why})");
         return true;
@@ -141,13 +187,16 @@ public sealed class KillCam : ICombatHitObserver
     /// calls this when it sees the new world (it drops every hold there too).</summary>
     public static void NewWorld()
     {
-        Interlocked.Exchange(ref s_until, 0);
-        Interlocked.Exchange(ref s_mutedUntil, 0);
-        s_holding = false;
+        lock (s_lock)
+        {
+            s_win = default;
+            s_mutedUntil = double.NegativeInfinity;
+            s_holding = false;
+        }
     }
 
     /// <summary>The moment is running (for the offline check).</summary>
-    public static bool Running => Interlocked.Read(ref s_until) != 0;
+    public static bool Running { get { lock (s_lock) return s_win.Active; } }
 
     static bool IsSelected(CharacterId id)
     {

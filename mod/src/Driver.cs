@@ -334,7 +334,7 @@ public static class Driver
     public static void OnTick(WorldSession session)
     {
         Log.Tick();
-        KillCam.HostTick(Player);   // 0.4.0: the selection for the hit observer, and the end of a kill-cam moment
+        KillCam.HostTick(Player, session.Simulation);   // 0.4.0: the selection for the hit observer, and the end of a kill-cam moment
         CamExit.Pad();   // 0.5.7: a controller leaves a kill cam moment
         Step(session, session.Simulation);
         SlowSound.HostTick(session.Simulation);   // 0.5.0: the slow-motion sound follows the speed this tick left

@@ -56,6 +56,11 @@ public sealed class SlowSettings
     [Setting(Strings.En.KillCamSecondsLabel, Hint = Strings.En.KillCamSecondsHint, Min = 0.25, Max = 3, Step = 0.25, VisibleWhen = nameof(KillCam))]
     public double KillCamSeconds { get; set; } = 1.0;
 
+    /// <summary>0.6.0: real seconds after a kill cam moment before the next one may start (a fight is many blows: they merge into one moment,
+    /// then this wait). Kills wait half of it, dodges twice.</summary>
+    [Setting(Strings.En.KillCamCooldownLabel, Hint = Strings.En.KillCamCooldownHint, Min = 0, Max = 30, Step = 1, VisibleWhen = nameof(KillCam))]
+    public double KillCamCooldown { get; set; } = KillCamCore.DefaultCooldown;
+
     /// <summary>0.4.1 (the user, 2026-11-19): which moments the kill cam takes, each on its own.</summary>
     [Setting(Strings.En.KillCamKillsLabel, Hint = Strings.En.KillCamKillsHint, VisibleWhen = nameof(KillCam))]
     public bool KillCamKills { get; set; } = true;

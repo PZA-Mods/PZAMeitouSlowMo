@@ -57,7 +57,7 @@ public static class CamExit
         if (!KillCam.Running || Typing) return;
         if (input.WasPressed(MouseButton.Right)) Leave("right click");
         else if (input.WasPressed(Key.Escape)) Leave("Esc");
-        else if (fresh) Leave("walking key");
+        // 0.6.0: not a walking key: a fight is fought with them (a kill cam moment is a couple of seconds)
     }
 
     // ---- the controller (XInput, Windows only) ----
@@ -81,7 +81,8 @@ public static class CamExit
             {
                 if (XInputGetState(i, out var s) != 0) continue;
                 buttons |= s.Buttons;
-                pushed |= ExitCore.Pushed(s.LX, s.LY) || ExitCore.Pushed(s.RX, s.RY);
+                // 0.6.0: a stick is how a controller player walks: only B / Back / Start leave a moment
+
             }
             if (ExitCore.Pad(ref s_pad, true, buttons, pushed) is { } why) Leave(why);
         }

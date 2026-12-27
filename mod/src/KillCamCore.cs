@@ -57,6 +57,61 @@ public static class KillCamCore
     public static long Length(double seconds, long frequency) =>
         (long)(Math.Clamp(double.IsFinite(seconds) ? seconds : 1.0, MinSeconds, MaxSeconds) * frequency);
 
+    // ---- 0.6.0 (the user, 2026-12-15: "looks jank ... keeps flipping to 1x speed but slowmo and you can hear everytime it switches") ----
+    // A fight is many blows. One moment (a window) takes them all: a blow during the window or its ease out makes it last longer (up to
+    // MaxWindowSeconds in all), and after it a cooldown of real seconds lets no new one start, so time does not drop in and out every
+    // second. Dodges are the commonest blow of a carbine fight: they never extend a window and wait twice as long; a kill waits half.
+
+    /// <summary>The default cooldown after a window, the longest a window runs, and the real seconds the speed takes in and out.</summary>
+    public const double DefaultCooldown = 8, MaxWindowSeconds = 6, EaseSeconds = 0.4;
+
+    /// <summary>One window: from <see cref="Start"/> to <see cref="End"/> (real seconds), then the ease out; <see cref="LastEnd"/> when the last one finished.</summary>
+    public struct Window
+    {
+        public bool Active, HasEnded;
+        public double Start, End, LastEnd;
+    }
+
+    public enum Take { Started, Extended, Ignored }
+
+    /// <summary>Real seconds a new moment of this kind must wait after the last window.</summary>
+    public static double CooldownFor(Kind kind, double cooldown)
+    {
+        double c = double.IsFinite(cooldown) ? Math.Clamp(cooldown, 0, 30) : DefaultCooldown;
+        return kind switch { Kind.Kill => c * 0.5, Kind.Dodge => c * 2, _ => c };
+    }
+
+    /// <summary>A moment of <paramref name="kind"/> at <paramref name="now"/> (real seconds), <paramref name="length"/> long. Merges into a running
+    /// window (never shortens it, never past the cap), or starts one when the cooldown is over; <paramref name="why"/> names what refused it.</summary>
+    public static Take Moment(ref Window w, double now, Kind kind, double length, double cooldown, out string why)
+    {
+        why = "";
+        if (kind == Kind.None) { why = "nothing"; return Take.Ignored; }
+        if (w.Active)
+        {
+            if (kind == Kind.Dodge) { why = "dodge in a window"; return Take.Ignored; }
+            double end = Math.Min(Math.Max(w.End, now + length), w.Start + MaxWindowSeconds);
+            if (end <= w.End) { why = now + length <= w.End ? "inside" : "window at its cap"; return Take.Extended; }
+            w.End = end;
+            return Take.Extended;
+        }
+        if (w.HasEnded && now - w.LastEnd < CooldownFor(kind, cooldown)) { why = "cooldown"; return Take.Ignored; }
+        (w.Active, w.Start, w.End) = (true, now, now + Math.Min(length, MaxWindowSeconds));
+        return Take.Started;
+    }
+
+    /// <summary>The window is over: the cooldown counts from here.</summary>
+    public static void Finish(ref Window w, double now) => (w.Active, w.HasEnded, w.LastEnd) = (false, true, now);
+
+    /// <summary>One step of the speed toward <paramref name="goal"/>: the whole way between 1x and <paramref name="slow"/> takes
+    /// <paramref name="ease"/> seconds (0 or less: at once). Never overshoots.</summary>
+    public static double Slew(double cur, double goal, double slow, double ease, double dt)
+    {
+        if (!(ease > 0) || !double.IsFinite(dt) || dt < 0) return goal;
+        double step = Math.Abs(1 - slow) / ease * dt;
+        return cur < goal ? Math.Min(goal, cur + step) : Math.Max(goal, cur - step);
+    }
+
     /// <summary>The end of the moment after a trigger at <paramref name="now"/>: extended, never shortened.</summary>
     public static long Extend(long until, long now, long length) => Math.Max(until, now + length);
 }

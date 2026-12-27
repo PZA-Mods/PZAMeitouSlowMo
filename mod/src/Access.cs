@@ -6,6 +6,7 @@ using System.Reflection;
 using HarmonyLib;
 using Meitou.Game.Host;
 using Meitou.Game.Host.Input;
+using Meitou.Modding;
 
 namespace PZA.SlowMotion.Meitou;
 
@@ -27,8 +28,14 @@ public static class Access
     /// <summary>PlayerInterface.Session (internal field).</summary>
     /// A WorldSession field to Meitou 0.27.1-nightly.20261211.2, a ClientSession property after (PzaSession); null on a joined server's replica.
     public static PZA.MeitouUi.PzaSessionGetter Session = null!;
-    /// <summary>PlayerInterface.UiEditing { get; }: a text box has the keyboard.</summary>
-    static PropertyInfo s_uiEditing = null!;
+
+    // 0.6.1: UI editing & build-mode state fed directly from Meitou 0.33+'s public ModFrame (no PlayerInterface reflection).
+    static volatile bool s_textInputFocused, s_buildModeActive;
+    public static void OnFrame(ModFrame frame)
+    {
+        s_textInputFocused = frame.TextInputFocused;
+        s_buildModeActive = frame.BuildModeActive;
+    }
 
     public static List<string> ResolveAll()
     {
@@ -49,22 +56,12 @@ public static class Access
 
         if (PZA.MeitouUi.PzaSession.Bind(PlayerInterface) is { } session) Session = session;
         else missing.Add("PlayerInterface.Session (" + PZA.MeitouUi.PzaSession.Shape(PlayerInterface) + ")");
-
-        s_uiEditing = AccessTools.Property(PlayerInterface, "UiEditing")!;
-        if (s_uiEditing is null || s_uiEditing.PropertyType != typeof(bool)) missing.Add("property PlayerInterface.UiEditing");
-
         // the public speed API this mod relies on (a later Meitou could rename it)
         var clock = typeof(global::Meitou.Simulation.Session.SimulationClock);
         foreach (var name in new[] { "SetSpeed", "get_Speed", "get_IsPaused" })
             if (clock.GetMethod(name) is null) missing.Add("method SimulationClock." + name);
         // optional: the message line (as PZA's WASD Control); a miss only turns the on / off message off
         s_notice = AccessTools.Method(PlayerInterface, "Notice", [typeof(string), typeof(bool), typeof(string)]);
-        // optional: Meitou's build mode (PlayerInterface.Build => BuildMode, its internal bool Active; 0.20.1 to 0.22.1). Since 0.22.0 its
-        // ghost uses = / - and NUM+ / NUM- (BuildMoveUp / Down, BuildTiltIncrease / Decrease), so our Shift+L + / - stands aside while it
-        // is on. A miss means "never building": the speed keys then always work, as before.
-        s_build = AccessTools.Property(PlayerInterface, "Build");
-        s_buildActive = s_build is null ? null : AccessTools.Field(s_build.PropertyType, "Active");
-        if (s_buildActive is not null && s_buildActive.FieldType != typeof(bool)) s_buildActive = null;
         s_selectedIds = AccessTools.Method(PlayerInterface, "SelectedIds", Type.EmptyTypes);
         if (s_selectedIds is not null && !typeof(IReadOnlyList<global::Meitou.Simulation.CharacterId>).IsAssignableFrom(s_selectedIds.ReturnType))
             s_selectedIds = null;
@@ -82,19 +79,12 @@ public static class Access
         return m!;
     }
 
-    static PropertyInfo? s_build;
-    static FieldInfo? s_buildActive;
-    /// <summary>Meitou's build-mode lookup resolved (the offline check asserts it on every Meitou it checks).</summary>
-    public static bool HasBuild => s_build is not null && s_buildActive is not null;
+    /// <summary>Public ModFrame.BuildModeActive is always available on Meitou >=0.33.0.</summary>
+    public static bool HasBuild => true;
     /// <summary>Meitou's build mode is on (placing a building): its ghost owns = / - and NUM+ / NUM-.</summary>
-    public static bool Building(object player)
-    {
-        if (!HasBuild) return false;
-        var b = s_build!.GetValue(player);
-        return b is not null && (bool)s_buildActive!.GetValue(b)!;
-    }
+    public static bool Building(object player) => s_buildModeActive;
 
-    /// <summary>0.4.0 kill cam: PlayerInterface.SelectedIds() (internal; 0.20.1 to 0.22.1). A miss only keeps the kill cam off.</summary>
+    /// <summary>0.4.0 kill cam: PlayerInterface.SelectedIds() (internal). A miss only keeps the kill cam off.</summary>
     static MethodInfo? s_selectedIds;
     public static bool HasSelection => s_selectedIds is not null;
     public static IReadOnlyList<global::Meitou.Simulation.CharacterId> SelectedIds(object player) =>
@@ -130,6 +120,6 @@ public static class Access
         catch { return null; }
     }
 
-    /// <summary>A text box has the keyboard.</summary>
-    public static bool UiEditing(object player) => (bool)s_uiEditing.GetValue(player)!;
+    /// <summary>A text box has the keyboard (ModFrame.TextInputFocused).</summary>
+    public static bool UiEditing(object player) => s_textInputFocused;
 }
