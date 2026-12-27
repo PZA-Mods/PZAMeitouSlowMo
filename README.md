@@ -1,5 +1,7 @@
 # PZA's SlowMo for Meitou (beta 0.5.9)
 
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/V1V52D7I3O)
+
 **Version 0.5.9 (beta, 2026-12-13):** multiplayer pass and a `slowmo` console command; details in the commit history. **0.5.4:** slow-motion sound (off by default), other mods can switch slow motion on and off (`SlowMoApi.SetOn`, used by PZA's WASD & Controller Support's D-pad), the kill cam no longer repeats on a body that is already knocked out. Details: [Releases](https://github.com/PZA-Mods/PZAMeitouSlowMo/releases).
 
 One key, **Shift+L**, puts Meitou into slow motion, from 0.10x to 0.60x. Press it again to go back to the speed you were playing at. Made
